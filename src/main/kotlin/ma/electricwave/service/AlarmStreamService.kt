@@ -70,6 +70,7 @@ class AlarmStreamService(
             id = alarm.id,
             resource = event.resource,
             kind = alarm.kind.name,
+            phase = alarm.phase,
             severity = AlarmService.severityOf(alarm.kind),
             raisedAt = alarm.raisedAt,
             clearedAt = alarm.clearedAt,

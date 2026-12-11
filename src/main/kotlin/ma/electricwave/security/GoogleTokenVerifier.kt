@@ -1,5 +1,6 @@
 package ma.electricwave.security
 
+import com.nimbusds.jose.KeySourceException
 import ma.electricwave.exception.ApiException
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -16,6 +17,7 @@ import org.springframework.security.oauth2.jwt.JwtValidationException
 import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.stereotype.Component
+import java.io.IOException
 
 data class GoogleUser(
     val email: String,
@@ -62,6 +64,14 @@ class NimbusGoogleTokenVerifier(
         val jwt = try {
             jwtDecoder.decode(idToken)
         } catch (ex: JwtException) {
+            if (isUnavailable(ex)) {
+                log.error("Google's signing keys could not be fetched: {}", ex.message)
+                throw ApiException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Google sign-in is temporarily unavailable",
+                    "GOOGLE_UNAVAILABLE"
+                )
+            }
             // The decoder says precisely which check failed - audience, issuer, expiry,
             // signature - and that distinction is the entire diagnosis when one platform
             // cannot sign in while another can. Collapsing every cause into a single
@@ -148,6 +158,10 @@ class NimbusGoogleTokenVerifier(
         }
         return descriptions.any { it.contains("expired", ignoreCase = true) }
     }
+
+    /** Whether the decoder failed to fetch Google's signing keys, as opposed to rejecting the token. */
+    internal fun isUnavailable(ex: Throwable): Boolean =
+        generateSequence(ex) { it.cause }.any { it is KeySourceException || it is IOException }
 
     private fun claimValidator(
         description: String,

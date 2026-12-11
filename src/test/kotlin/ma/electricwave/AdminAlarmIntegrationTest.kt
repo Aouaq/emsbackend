@@ -308,6 +308,95 @@ class AdminAlarmIntegrationTest : ApiTestSupport() {
         assertTrue(alarmThresholdRepository.findById(id).isEmpty)
     }
 
+    @Test
+    fun `phase-balance windows default to 10 and 30 and change without touching the limits`() {
+        val admin = adminLogin()
+        val auth = "Bearer ${admin.accessToken}"
+        val resource = uniqueResource()
+        val id = createAccessKey(resource, uniqueKey())
+
+        val initial = thresholdFor(resource, auth)
+        assertEquals(10.0, (initial["phaseWarningWindow"] as Number).toDouble())
+        assertEquals(30.0, (initial["phaseCriticalWindow"] as Number).toDouble())
+
+        // Saving the windows on a site with no row must not switch its power and voltage
+        // checks off: a new row starts from the defaults, not from nulls.
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/$id")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":15,"phaseCriticalWindow":25}""")
+        ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.phaseWarningWindow").value(15.0))
+            .andExpect(jsonPath("$.phaseCriticalWindow").value(25.0))
+            .andExpect(jsonPath("$.maxPower").value(142_000.0))
+            .andExpect(jsonPath("$.minVoltage").value(230.0))
+            .andExpect(jsonPath("$.usingDefaults").value(false))
+
+        // A save from a client that predates the phase windows sends only the limits. It must
+        // leave the windows where the administrator put them, not reset them to the defaults.
+        mockMvc.perform(
+            put("/api/admin/alarms/thresholds/$id")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"maxPower":150000,"minVoltage":220}""")
+        ).andExpect(status().isOk)
+
+        val afterLimitSave = thresholdFor(resource, auth)
+        assertEquals(15.0, (afterLimitSave["phaseWarningWindow"] as Number).toDouble())
+        assertEquals(25.0, (afterLimitSave["phaseCriticalWindow"] as Number).toDouble())
+
+        // Null disables a level, as it does for the other limits.
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/$id")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":null,"phaseCriticalWindow":null}""")
+        ).andExpect(status().isOk)
+
+        val disabled = thresholdFor(resource, auth)
+        assertNull(disabled["phaseWarningWindow"])
+        assertNull(disabled["phaseCriticalWindow"])
+
+        // The critical level is the more severe one, so it cannot sit tighter than the warning.
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/$id")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":20,"phaseCriticalWindow":10}""")
+        ).andExpect(status().isBadRequest)
+
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/$id")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":-1}""")
+        ).andExpect(status().isBadRequest)
+
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/999999")
+                .header(HttpHeaders.AUTHORIZATION, auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":10}""")
+        ).andExpect(status().isNotFound)
+
+        // The refused writes left the last saved state alone.
+        assertNull(thresholdFor(resource, auth)["phaseWarningWindow"])
+
+        // Two saves went through, and both are on record. The refused ones are not.
+        assertEquals(2, auditEvents("ALARM_PHASE_WINDOWS_UPDATED", auth, resource).size)
+
+        val email = uniqueEmail("phase-client")
+        registerAndVerify(email)
+        val clientAuth = "Bearer ${login(email).accessToken}"
+        mockMvc.perform(
+            put("/api/admin/alarms/phase-windows/$id")
+                .header(HttpHeaders.AUTHORIZATION, clientAuth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phaseWarningWindow":10}""")
+        ).andExpect(status().isForbidden)
+    }
+
     private fun thresholdFor(resource: String, auth: String): Map<String, Any?> {
         val body = mockMvc.perform(
             get("/api/admin/alarms/thresholds").header(HttpHeaders.AUTHORIZATION, auth)

@@ -46,6 +46,9 @@
                 <option value="" th:selected="${kind == null}">All kinds</option>
                 <option value="OVER_POWER" th:selected="${kind == 'OVER_POWER'}">Over power</option>
                 <option value="UNDER_VOLTAGE" th:selected="${kind == 'UNDER_VOLTAGE'}">Under voltage</option>
+                <option value="PHASE_IMBALANCE" th:selected="${kind == 'PHASE_IMBALANCE'}">Phase imbalance</option>
+                <option value="PHASE_IMBALANCE_CRITICAL" th:selected="${kind == 'PHASE_IMBALANCE_CRITICAL'}">Critical phase imbalance</option>
+                <option value="OFFLINE" th:selected="${kind == 'OFFLINE'}">Offline</option>
             </select>
         </div>
         <div class="field" style="margin-bottom:0;">

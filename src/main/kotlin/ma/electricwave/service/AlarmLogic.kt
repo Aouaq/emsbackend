@@ -36,22 +36,39 @@ object AlarmLogic {
      * [deadband] is a fraction of [threshold], so it scales with the quantity: the same
      * number means 2.3 V on a 230 V floor and 1.4 kW on a 142 kW ceiling. An absolute
      * margin would have to be configured per check and per site to mean anything.
+     *
+     * Two inputs can be null, and each means something different from a number:
+     *
+     * - A null [threshold] switches the check off. It can no longer be judged, so an alarm
+     *   it raised is cleared rather than left open for ever.
+     * - A null [value] is a reading that is missing or stale. That is a check that cannot be
+     *   made, so nothing changes.
+     *
+     * Over-power, phase imbalance and offline (minutes since the last data) trip upwards, a reading above the limit being the
+     * fault; under-voltage trips downwards.
      */
     fun decide(
         kind: AlarmKind,
-        value: Double,
-        threshold: Double,
+        value: Double?,
+        threshold: Double?,
         deadband: Double,
         isOpen: Boolean
     ): AlarmDecision {
+        if (threshold == null) return if (isOpen) AlarmDecision.CLEAR else AlarmDecision.HOLD
+        if (value == null) return AlarmDecision.HOLD
+
         val margin = abs(threshold) * deadband
 
         val breached = when (kind) {
-            AlarmKind.OVER_POWER -> value > threshold
+            AlarmKind.OVER_POWER, AlarmKind.PHASE_IMBALANCE, AlarmKind.PHASE_IMBALANCE_CRITICAL,
+            AlarmKind.OFFLINE ->
+                value > threshold
             AlarmKind.UNDER_VOLTAGE -> value < threshold
         }
         val recovered = when (kind) {
-            AlarmKind.OVER_POWER -> value < threshold - margin
+            AlarmKind.OVER_POWER, AlarmKind.PHASE_IMBALANCE, AlarmKind.PHASE_IMBALANCE_CRITICAL,
+            AlarmKind.OFFLINE ->
+                value < threshold - margin
             AlarmKind.UNDER_VOLTAGE -> value > threshold + margin
         }
 

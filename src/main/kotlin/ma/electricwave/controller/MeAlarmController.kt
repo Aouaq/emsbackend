@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.servlet.http.HttpServletResponse
 import jakarta.validation.Valid
 import ma.electricwave.dto.AlarmFeedResponse
+import ma.electricwave.dto.AlarmSwitchRequest
 import ma.electricwave.dto.AlarmThresholdRequest
 import ma.electricwave.dto.AlarmThresholdResponse
 import ma.electricwave.security.JwtService
@@ -70,6 +71,23 @@ class MeAlarmController(
         @Valid @RequestBody request: AlarmThresholdRequest
     ): AlarmThresholdResponse =
         alarmService.setThresholds(userId(jwt), resource, request)
+
+    @Operation(
+        summary = "Turn alarm kinds on or off for one site",
+        description = "Only the fields sent change. A kind that is off is not judged, and the limit behind " +
+            "it is kept for when it comes back on. Audited."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Switches saved"),
+        ApiResponse(responseCode = "404", description = "No such account for this user")
+    )
+    @PutMapping("/switches/{resource}")
+    fun setSwitches(
+        @AuthenticationPrincipal jwt: Jwt,
+        @PathVariable resource: String,
+        @RequestBody request: AlarmSwitchRequest
+    ): AlarmThresholdResponse =
+        alarmService.setSwitches(userId(jwt), resource, request)
 
     @Operation(
         summary = "Stream alarm changes",

@@ -85,7 +85,18 @@ reachable.
 The app publishes to `127.0.0.1:8082` only. Terminate TLS in front of it and proxy to
 that address. The proxy must set `X-Forwarded-For`, and `APP_TRUSTED_PROXIES` must name
 it — otherwise every request appears to come from the proxy and the rate limiter buckets
-the entire internet together.
+the entire internet together. Behind a Docker-published port the proxy arrives from the
+Docker network's gateway (e.g. `172.18.0.1`), so trust the bridge range, not one address:
+`APP_TRUSTED_PROXIES=127.0.0.1,172.16.0.0/12`. Entries are IPv4 or IPv6 addresses or CIDR
+ranges; a hostname is refused at startup.
+
+## Sessions
+
+A signed-in session ends at logout, a password reset, an account change, or after
+`APP_JWT_REFRESH_EXPIRATION` (default `3650d`) without any refresh. Every refresh restarts
+that clock, so the app and its background alarm watch keep a session alive. A rotated
+token stays retryable for `APP_JWT_REFRESH_REPLAY_WINDOW` (default `30d`) so a lost reply
+does not sign anyone out.
 
 A committed nginx config lives at `deploy/nginx/dev.aouaq.site.conf`. Copy it to
 `/etc/nginx/sites-available/`, symlink to `sites-enabled/`, then reload nginx.

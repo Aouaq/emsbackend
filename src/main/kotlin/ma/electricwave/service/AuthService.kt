@@ -16,6 +16,7 @@ import ma.electricwave.dto.ResendVerificationResponse
 import ma.electricwave.dto.ResetPasswordRequest
 import ma.electricwave.dto.TokenResponse
 import ma.electricwave.dto.VerifyRequest
+import ma.electricwave.dto.VerifyResetCodeRequest
 import ma.electricwave.dto.VerifyResponse
 import ma.electricwave.exception.ApiException
 import ma.electricwave.repository.UserRepository
@@ -207,28 +208,18 @@ class AuthService(
         )
     }
 
+    /**
+     * Lets the app turn away a wrong code on its code screen, before it asks for a new
+     * password. A match leaves the code in place, so [resetPassword] still accepts it.
+     */
+    fun verifyResetCode(request: VerifyResetCodeRequest, clientIp: String) {
+        checkResetCode(request.email.trim().lowercase(), request.code, clientIp)
+    }
+
     @Transactional
     fun resetPassword(request: ResetPasswordRequest, clientIp: String) {
-        rateLimitService.check(
-            "reset:ip",
-            clientIp,
-            rateLimitProperties.resetPerIpPer10Minutes,
-            Duration.ofMinutes(10)
-        )
-
         val email = request.email.trim().lowercase()
-        val user = userRepository.findByEmail(email).orElse(null)
-        val codeValid = verificationCodeService.verify(email, request.code, "reset")
-        if (user == null || !user.isVerified || !codeValid) {
-            throw ApiException(
-                HttpStatus.BAD_REQUEST,
-                "Invalid or expired reset code",
-                "INVALID_CODE"
-            )
-        }
-        if (user.disabledAt != null) {
-            throw ApiException(HttpStatus.FORBIDDEN, "Account is disabled", "ACCOUNT_DISABLED")
-        }
+        val user = checkResetCode(email, request.code, clientIp)
 
         user.password = passwordEncoder.encode(request.newPassword)
         if (user.authProvider == AuthProvider.GOOGLE) {
@@ -306,20 +297,27 @@ class AuthService(
             Duration.ofMinutes(1)
         )
 
-        return when (val result = refreshTokenService.consume(request.refreshToken)) {
-            is RefreshConsumeResult.Active -> {
-                val user = userRepository.findById(result.userId).orElseThrow {
-                    ApiException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Invalid or expired refresh token",
-                        "INVALID_REFRESH_TOKEN"
-                    )
+        return when (val result = refreshTokenService.rotate(request.refreshToken)) {
+            is RefreshRotation.Active -> {
+                val user = try {
+                    val user = userRepository.findById(result.userId).orElseThrow {
+                        ApiException(
+                            HttpStatus.UNAUTHORIZED,
+                            "Invalid or expired refresh token",
+                            "INVALID_REFRESH_TOKEN"
+                        )
+                    }
+                    assertAccountUsable(user, clientIp, auditFailures = false)
+                    user
+                } catch (ex: ApiException) {
+                    // The rotation already issued a successor; a refused account must not keep it.
+                    refreshTokenService.revokeFamily(result.familyId, result.userId)
+                    throw ex
                 }
-                assertAccountUsable(user, clientIp, auditFailures = false)
-                issueTokens(user, result.familyId)
+                issueTokens(user, result.refreshToken)
             }
 
-            is RefreshConsumeResult.Reused -> {
+            is RefreshRotation.Reused -> {
                 auditService.record(
                     "REFRESH_REUSE_DETECTED",
                     actorUserId = result.userId,
@@ -333,7 +331,7 @@ class AuthService(
                 )
             }
 
-            RefreshConsumeResult.Invalid -> throw ApiException(
+            RefreshRotation.Invalid -> throw ApiException(
                 HttpStatus.UNAUTHORIZED,
                 "Invalid or expired refresh token",
                 "INVALID_REFRESH_TOKEN"
@@ -447,13 +445,45 @@ class AuthService(
         }
     }
 
-    private fun issueTokens(user: User, familyId: String? = null): TokenResponse = TokenResponse(
+    private fun issueTokens(
+        user: User,
+        refreshToken: String = refreshTokenService.issue(user.id)
+    ): TokenResponse = TokenResponse(
         token = jwtService.issue(user),
         email = user.email,
         role = user.role.name,
-        refreshToken = refreshTokenService.issue(user.id, familyId),
+        refreshToken = refreshToken,
         expiresIn = jwtProperties.expiration.seconds
     )
+
+    /**
+     * The checks behind both [verifyResetCode] and [resetPassword], so a code the first
+     * accepts is one the second accepts too. Both draw on one rate-limit bucket, and a
+     * wrong code spends the same per-code attempts at either endpoint: the code screen
+     * must not double the number of guesses an IP or a code is allowed.
+     */
+    private fun checkResetCode(email: String, code: String, clientIp: String): User {
+        rateLimitService.check(
+            "reset:ip",
+            clientIp,
+            rateLimitProperties.resetPerIpPer10Minutes,
+            Duration.ofMinutes(10)
+        )
+
+        val user = userRepository.findByEmail(email).orElse(null)
+        val codeValid = verificationCodeService.verify(email, code, "reset")
+        if (user == null || !user.isVerified || !codeValid) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Invalid or expired reset code",
+                "INVALID_CODE"
+            )
+        }
+        if (user.disabledAt != null) {
+            throw ApiException(HttpStatus.FORBIDDEN, "Account is disabled", "ACCOUNT_DISABLED")
+        }
+        return user
+    }
 
     private fun invalidVerificationCode() = ApiException(
         HttpStatus.BAD_REQUEST,

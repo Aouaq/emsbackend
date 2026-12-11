@@ -13,17 +13,30 @@ data class AdminAlarmResponse(
     val resource: String,
     @field:Schema(description = "What tripped", example = "OVER_POWER")
     val kind: String,
-    @field:Schema(description = "FAULT for over-power, WARNING for under-voltage", example = "FAULT")
+    @field:Schema(
+        description = "FAULT for over-power, critical phase imbalance and offline, WARNING for " +
+            "under-voltage and phase imbalance",
+        example = "FAULT"
+    )
     val severity: String,
+    @field:Schema(
+        description = "Phase the alarm is about (I1, I2 or I3); empty for power and voltage alarms",
+        example = "I2"
+    )
+    val phase: String,
     @field:Schema(description = "Whether the alarm is still open", example = "true")
     val active: Boolean,
     @field:Schema(description = "When the alarm was raised (UTC)")
     val raisedAt: Instant,
     @field:Schema(description = "When the alarm cleared, or null while open", nullable = true)
     val clearedAt: Instant?,
-    @field:Schema(description = "Reading that tripped the alarm", example = "258027.0")
+    @field:Schema(
+        description = "Reading that tripped the alarm, in watts, volts, percent of an even phase share, " +
+            "or minutes without data for offline alarms",
+        example = "258027.0"
+    )
     val value: Double,
-    @field:Schema(description = "Limit that was crossed", example = "142000.0")
+    @field:Schema(description = "Limit that was crossed, in the same unit as the reading", example = "142000.0")
     val threshold: Double
 )
 
@@ -55,6 +68,38 @@ data class AdminAlarmThresholdResponse(
     val maxPower: Double?,
     @field:Schema(description = "Under-voltage limit in volts; null disables the check", nullable = true)
     val minVoltage: Double?,
+    @field:Schema(
+        description = "Phase deviation, in percent of an even share, past which a phase is out of " +
+            "balance (warning); null disables the check",
+        example = "10.0",
+        nullable = true
+    )
+    val phaseWarningWindow: Double?,
+    @field:Schema(
+        description = "Phase deviation, in percent of an even share, past which a phase is far out " +
+            "of balance (critical); null disables the check",
+        example = "30.0",
+        nullable = true
+    )
+    val phaseCriticalWindow: Double?,
+    @field:Schema(
+        description = "Minutes without data past which the site is offline; null disables the check",
+        example = "10.0",
+        nullable = true
+    )
+    val offlineAfter: Double?,
+    @field:Schema(description = "Whether anything at this site is judged; off overrides the kinds below", example = "true")
+    val alarmsEnabled: Boolean,
+    @field:Schema(description = "Whether over-power is judged at all; off keeps its limit", example = "true")
+    val overPowerEnabled: Boolean,
+    @field:Schema(description = "Whether under-voltage is judged at all; off keeps its limit", example = "true")
+    val underVoltageEnabled: Boolean,
+    @field:Schema(description = "Whether the phase-balance warning is judged; off keeps its window", example = "true")
+    val phaseWarningEnabled: Boolean,
+    @field:Schema(description = "Whether the phase-balance critical level is judged; off keeps its window", example = "true")
+    val phaseCriticalEnabled: Boolean,
+    @field:Schema(description = "Whether offline is judged at all; off keeps its limit", example = "true")
+    val offlineEnabled: Boolean,
     @field:Schema(
         description = "True when no site-specific row exists and the application defaults apply",
         example = "true"

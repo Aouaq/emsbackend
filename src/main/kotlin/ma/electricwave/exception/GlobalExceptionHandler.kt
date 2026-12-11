@@ -41,6 +41,10 @@ class GlobalExceptionHandler {
     fun handleValidation(ex: MethodArgumentNotValidException): ProblemDetail {
         val problem = problem(HttpStatus.BAD_REQUEST, "Validation failed", "VALIDATION_FAILED")
         ex.bindingResult.fieldErrors
+            // Field messages sit at the top level, beside the problem's own members. A field
+            // named like one of those (the `code` of a verification or reset request) would
+            // replace it, and clients switch on `code`, so that field's message is left out.
+            .filterNot { it.field in RESERVED_PROBLEM_KEYS }
             .forEach { problem.setProperty(it.field, it.defaultMessage ?: "invalid value") }
         return problem
     }
@@ -132,5 +136,10 @@ class GlobalExceptionHandler {
             problem.setProperty("traceId", traceId)
         }
         return problem
+    }
+
+    private companion object {
+        /** Top-level members of every problem body: the RFC 9457 ones, plus `code` and `traceId` from [problem]. */
+        val RESERVED_PROBLEM_KEYS = setOf("type", "title", "status", "detail", "instance", "code", "traceId")
     }
 }

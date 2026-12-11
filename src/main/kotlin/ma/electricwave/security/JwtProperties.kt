@@ -15,7 +15,8 @@ data class JwtProperties(
     val secret: String,
     val issuer: String = "electricwave",
     val expiration: Duration = Duration.ofMinutes(15),
-    val refreshExpiration: Duration = Duration.ofDays(30)
+    val refreshExpiration: Duration = Duration.ofDays(3650),
+    val refreshReplayWindow: Duration = Duration.ofDays(30)
 ) {
     init {
         require(secret.toByteArray(StandardCharsets.UTF_8).size >= 32) {

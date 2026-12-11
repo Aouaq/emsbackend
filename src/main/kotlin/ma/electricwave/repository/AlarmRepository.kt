@@ -20,10 +20,15 @@ interface AlarmRepository : JpaRepository<Alarm, Long>, JpaSpecificationExecutor
 
     fun countByClearedAtIsNullAndKind(kind: AlarmKind): Long
 
-    fun findFirstByAccessKeyIdAndKindAndClearedAtIsNull(
+    /** The open alarm for one site, kind and phase, if there is one. Phase is empty for non-phase kinds. */
+    fun findFirstByAccessKeyIdAndKindAndPhaseAndClearedAtIsNull(
         accessKeyId: Long,
-        kind: AlarmKind
+        kind: AlarmKind,
+        phase: String
     ): Optional<Alarm>
+
+    /** Every open alarm of one kind on a site, across its phases. Used to close a kind that has been switched off. */
+    fun findAllByAccessKeyIdAndKindAndClearedAtIsNull(accessKeyId: Long, kind: AlarmKind): List<Alarm>
 
     /**
      * A user's alarms, newest first.

@@ -8,6 +8,9 @@ import ma.electricwave.domain.AlarmThreshold
 import ma.electricwave.dto.AdminAlarmResponse
 import ma.electricwave.dto.AdminAlarmSummaryResponse
 import ma.electricwave.dto.AdminAlarmThresholdResponse
+import ma.electricwave.dto.AlarmOfflineLimitRequest
+import ma.electricwave.dto.AlarmPhaseWindowRequest
+import ma.electricwave.dto.AlarmSwitchRequest
 import ma.electricwave.dto.AlarmThresholdRequest
 import ma.electricwave.dto.PageResponse
 import ma.electricwave.exception.ApiException
@@ -45,7 +48,10 @@ class AdminAlarmService(
      */
     private val monitor: ObjectProvider<SiteMonitorService>,
     @Value("\${app.monitor.default-max-power:142000}") private val defaultMaxPower: Double,
-    @Value("\${app.monitor.default-min-voltage:230}") private val defaultMinVoltage: Double
+    @Value("\${app.monitor.default-min-voltage:230}") private val defaultMinVoltage: Double,
+    @Value("\${app.monitor.default-phase-warning:10}") private val defaultPhaseWarning: Double,
+    @Value("\${app.monitor.default-phase-critical:30}") private val defaultPhaseCritical: Double,
+    @Value("\${app.monitor.default-offline-after:10}") private val defaultOfflineAfter: Double
 ) {
 
     /**
@@ -128,7 +134,7 @@ class AdminAlarmService(
     ): AdminAlarmThresholdResponse {
         val key = findAccessKey(accessKeyId)
         val row = thresholds.findById(accessKeyId)
-            .orElseGet { AlarmThreshold(accessKeyId = accessKeyId) }
+            .orElseGet { newRow(accessKeyId) }
             .apply {
                 maxPower = request.maxPower
                 minVoltage = request.minVoltage
@@ -144,6 +150,114 @@ class AdminAlarmService(
                 "maxPower" to row.maxPower,
                 "minVoltage" to row.minVoltage
             )
+        )
+        return toThresholdResponse(key, row)
+    }
+
+    /**
+     * Sets one site's phase-balance windows, leaving its power and voltage limits alone.
+     *
+     * Separate from [updateThresholds] on purpose: that endpoint replaces every limit at once,
+     * so a client that predates the phase windows would switch them off without meaning to.
+     * A null window disables that level. Audited.
+     */
+    @Transactional
+    fun updatePhaseWindows(
+        accessKeyId: Long,
+        request: AlarmPhaseWindowRequest,
+        actorEmail: String?
+    ): AdminAlarmThresholdResponse {
+        val key = findAccessKey(accessKeyId)
+        val warning = request.phaseWarningWindow
+        val critical = request.phaseCriticalWindow
+        // The critical level is the more severe one, so a window tighter than the warning
+        // would raise the critical alarm first and make the warning meaningless.
+        if (warning != null && critical != null && critical < warning) {
+            throw ApiException(
+                HttpStatus.BAD_REQUEST,
+                "The critical window cannot be tighter than the warning window",
+                "VALIDATION_FAILED"
+            )
+        }
+
+        val row = thresholds.findById(accessKeyId)
+            .orElseGet { newRow(accessKeyId) }
+            .apply {
+                phaseWarningWindow = warning
+                phaseCriticalWindow = critical
+                updatedAt = Instant.now()
+            }
+        thresholds.save(row)
+
+        auditService.record(
+            "ALARM_PHASE_WINDOWS_UPDATED",
+            actorEmail = actorEmail,
+            resource = key.resource,
+            details = mapOf(
+                "phaseWarningWindow" to warning,
+                "phaseCriticalWindow" to critical
+            )
+        )
+        return toThresholdResponse(key, row)
+    }
+
+    /**
+     * Sets one site's offline limit, in minutes, leaving every other limit alone.
+     *
+     * Separate for the same reason as [updatePhaseWindows]. A null limit disables the check.
+     * Audited.
+     */
+    @Transactional
+    fun updateOfflineLimits(
+        accessKeyId: Long,
+        request: AlarmOfflineLimitRequest,
+        actorEmail: String?
+    ): AdminAlarmThresholdResponse {
+        val key = findAccessKey(accessKeyId)
+        val limit = request.offlineAfter
+        val row = thresholds.findById(accessKeyId)
+            .orElseGet { newRow(accessKeyId) }
+            .apply {
+                offlineAfter = limit
+                updatedAt = Instant.now()
+            }
+        thresholds.save(row)
+
+        auditService.record(
+            "ALARM_OFFLINE_LIMITS_UPDATED",
+            actorEmail = actorEmail,
+            resource = key.resource,
+            details = mapOf("offlineAfter" to limit)
+        )
+        return toThresholdResponse(key, row)
+    }
+
+    /**
+     * Turns alarm kinds on or off for one site, for an administrator.
+     *
+     * Only the fields the request names change, and the limit behind a switched-off kind is kept.
+     * Audited.
+     */
+    @Transactional
+    fun updateSwitches(
+        accessKeyId: Long,
+        request: AlarmSwitchRequest,
+        actorEmail: String?
+    ): AdminAlarmThresholdResponse {
+        val key = findAccessKey(accessKeyId)
+        val row = thresholds.findById(accessKeyId)
+            .orElseGet { newRow(accessKeyId) }
+            .apply {
+                applySwitches(request)
+                updatedAt = Instant.now()
+            }
+        thresholds.save(row)
+
+        auditService.record(
+            "ALARM_SWITCHES_UPDATED",
+            actorEmail = actorEmail,
+            resource = key.resource,
+            details = request.changes()
         )
         return toThresholdResponse(key, row)
     }
@@ -178,6 +292,21 @@ class AdminAlarmService(
             )
         }
 
+    /**
+     * A row for a site that has none yet, holding the defaults for every limit.
+     *
+     * Every field is set, not only the one being changed: a null limit means "disabled", so a
+     * row created with a limit left blank would switch that check off.
+     */
+    private fun newRow(accessKeyId: Long) = AlarmThreshold(
+        accessKeyId = accessKeyId,
+        maxPower = defaultMaxPower,
+        minVoltage = defaultMinVoltage,
+        phaseWarningWindow = defaultPhaseWarning,
+        phaseCriticalWindow = defaultPhaseCritical,
+        offlineAfter = defaultOfflineAfter
+    )
+
     /** Access key id to resource name, in one query rather than one per alarm. */
     private fun resourceNames(rows: List<Alarm>): Map<Long, String> {
         if (rows.isEmpty()) return emptyMap()
@@ -197,6 +326,15 @@ class AdminAlarmService(
         // on row.maxPower.
         maxPower = if (row == null) defaultMaxPower else row.maxPower,
         minVoltage = if (row == null) defaultMinVoltage else row.minVoltage,
+        phaseWarningWindow = if (row == null) defaultPhaseWarning else row.phaseWarningWindow,
+        phaseCriticalWindow = if (row == null) defaultPhaseCritical else row.phaseCriticalWindow,
+        offlineAfter = if (row == null) defaultOfflineAfter else row.offlineAfter,
+        alarmsEnabled = row?.alarmsEnabled ?: true,
+        overPowerEnabled = row?.overPowerEnabled ?: true,
+        underVoltageEnabled = row?.underVoltageEnabled ?: true,
+        phaseWarningEnabled = row?.phaseWarningEnabled ?: true,
+        phaseCriticalEnabled = row?.phaseCriticalEnabled ?: true,
+        offlineEnabled = row?.offlineEnabled ?: true,
         usingDefaults = row == null
     )
 
@@ -206,6 +344,7 @@ class AdminAlarmService(
         resource = resource,
         kind = kind.name,
         severity = AlarmService.severityOf(kind),
+        phase = phase,
         active = clearedAt == null,
         raisedAt = raisedAt,
         clearedAt = clearedAt,

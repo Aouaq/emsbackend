@@ -1,5 +1,6 @@
 package ma.electricwave
 
+import com.nimbusds.jose.KeySourceException
 import ma.electricwave.exception.ApiException
 import ma.electricwave.security.NimbusGoogleTokenVerifier
 import org.junit.jupiter.api.Test
@@ -10,6 +11,7 @@ import org.springframework.security.oauth2.jwt.JwtValidationException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import java.io.IOException
 import kotlin.test.assertTrue
 
 /**
@@ -107,5 +109,17 @@ class GoogleAudienceTest {
 
         assertTrue(verifier.isExpiry(JwtException("Jwt expired at some point")))
         assertFalse(verifier.isExpiry(JwtException("Signed JWT rejected: invalid signature")))
+    }
+
+    @Test
+    fun `a key-set outage is not mistaken for a bad token`() {
+        val verifier = NimbusGoogleTokenVerifier(web)
+        val outage = JwtException(
+            "An error occurred while attempting to decode the Jwt",
+            KeySourceException("Couldn't retrieve remote JWK set", IOException("Connection timed out"))
+        )
+
+        assertTrue(verifier.isUnavailable(outage))
+        assertFalse(verifier.isUnavailable(JwtException("Signed JWT rejected: invalid signature")))
     }
 }

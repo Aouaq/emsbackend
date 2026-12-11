@@ -149,7 +149,10 @@ app:
     secret: ${APP_JWT_SECRET:}
     issuer: ${APP_JWT_ISSUER:electricwave}
     expiration: ${APP_JWT_EXPIRATION:15m}
-    refresh-expiration: ${APP_JWT_REFRESH_EXPIRATION:30d}
+    # Idle limit: every refresh restarts it, so sessions end at logout, not from inactivity.
+    refresh-expiration: ${APP_JWT_REFRESH_EXPIRATION:3650d}
+    # How long a just-rotated token can be retried after a lost answer. Capped by the session lifetime.
+    refresh-replay-window: ${APP_JWT_REFRESH_REPLAY_WINDOW:30d}
 
   # Redis-backed fixed-window rate limits for public authentication endpoints.
   rate-limit:
@@ -248,6 +251,17 @@ app:
     # Tightening past this belongs in a per-site row, not here.
     default-max-power: ${APP_MONITOR_MAX_POWER:142000}
     default-min-voltage: ${APP_MONITOR_MIN_VOLTAGE:210}
+
+    # Phase balance: how far one phase may stray from its even share of the total before it is
+    # out of balance (warning) and before it is far out (critical), in percent of that share.
+    # A site can override both from the admin page; a site with no row uses these.
+    default-phase-warning: ${APP_MONITOR_PHASE_WARNING:10}
+    default-phase-critical: ${APP_MONITOR_PHASE_CRITICAL:30}
+
+    # Offline: how long a site may go without sending data before it is offline, in minutes since
+    # its newest reading. Raised once per outage and cleared when data comes back. An admin can
+    # override it per site; a site with no row uses this.
+    default-offline-after: ${APP_MONITOR_OFFLINE_AFTER:10}
 
     # Readings older than this are not judged at all. A site that stopped
     # reporting still returns its last value, and an alarm latched on a

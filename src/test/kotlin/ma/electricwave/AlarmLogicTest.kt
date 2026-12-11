@@ -146,4 +146,90 @@ class AlarmLogicTest {
             )
         )
     }
+
+    // --- Phase balance -----------------------------------------------------------------
+
+    /** The deadband the monitor uses for phases; see SiteMonitorService. */
+    private val phaseDeadband = 0.10
+
+    @Test
+    fun `raises when a phase strays past the warning window`() {
+        // I2 carries 12 % more than its share, against the 10 % window.
+        assertEquals(
+            AlarmDecision.RAISE,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, 12.0, 10.0, phaseDeadband, isOpen = false)
+        )
+    }
+
+    @Test
+    fun `a phase inside the warning window stays calibrated`() {
+        assertEquals(
+            AlarmDecision.HOLD,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, 9.0, 10.0, phaseDeadband, isOpen = false)
+        )
+    }
+
+    @Test
+    fun `the critical window raises its own alarm`() {
+        assertEquals(
+            AlarmDecision.RAISE,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE_CRITICAL, 35.0, 30.0, phaseDeadband, isOpen = false)
+        )
+    }
+
+    @Test
+    fun `a phase hovering at its window does not flap`() {
+        // Load moves each phase's share about, so its deviation jitters around the 10 % line.
+        // The clear line is a tenth of the window below it, 9 %, and nothing here reaches it.
+        val readings = listOf(9.6, 10.4, 9.8, 10.9, 9.5, 10.2, 9.9, 10.6)
+
+        var open = false
+        var raises = 0
+        var clears = 0
+        for (reading in readings) {
+            when (AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, reading, 10.0, phaseDeadband, open)) {
+                AlarmDecision.RAISE -> { raises++; open = true }
+                AlarmDecision.CLEAR -> { clears++; open = false }
+                AlarmDecision.HOLD -> Unit
+            }
+        }
+
+        assertEquals(1, raises, "should raise once, not once per sweep")
+        assertEquals(0, clears)
+    }
+
+    @Test
+    fun `a phase that really rebalances clears`() {
+        assertEquals(
+            AlarmDecision.CLEAR,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, 8.5, 10.0, phaseDeadband, isOpen = true)
+        )
+    }
+
+    // --- Missing readings and switched-off checks --------------------------------------
+
+    @Test
+    fun `a missing reading changes nothing`() {
+        assertEquals(
+            AlarmDecision.HOLD,
+            AlarmLogic.decide(AlarmKind.OVER_POWER, null, 142000.0, deadband, isOpen = true)
+        )
+        assertEquals(
+            AlarmDecision.HOLD,
+            AlarmLogic.decide(AlarmKind.OVER_POWER, null, 142000.0, deadband, isOpen = false)
+        )
+    }
+
+    @Test
+    fun `a switched-off check clears the alarm it raised`() {
+        // Left open it could never clear: nothing judges the site any more.
+        assertEquals(
+            AlarmDecision.CLEAR,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, 35.0, null, phaseDeadband, isOpen = true)
+        )
+        assertEquals(
+            AlarmDecision.HOLD,
+            AlarmLogic.decide(AlarmKind.PHASE_IMBALANCE, 35.0, null, phaseDeadband, isOpen = false)
+        )
+    }
 }

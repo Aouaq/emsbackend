@@ -11,6 +11,9 @@ import ma.electricwave.domain.AlarmKind
 import ma.electricwave.dto.AdminAlarmResponse
 import ma.electricwave.dto.AdminAlarmSummaryResponse
 import ma.electricwave.dto.AdminAlarmThresholdResponse
+import ma.electricwave.dto.AlarmOfflineLimitRequest
+import ma.electricwave.dto.AlarmPhaseWindowRequest
+import ma.electricwave.dto.AlarmSwitchRequest
 import ma.electricwave.dto.AlarmThresholdRequest
 import ma.electricwave.dto.PageResponse
 import ma.electricwave.security.JwtService
@@ -109,7 +112,7 @@ class AdminAlarmController(
     @Operation(
         summary = "Set one site's alarm thresholds",
         description = "A null limit disables that check; it is not the same as zero. Audited. " +
-            "Requires ROLE_ADMIN."
+            "Leaves the phase-balance windows as they are. Requires ROLE_ADMIN."
     )
     @ApiResponses(
         ApiResponse(responseCode = "200", description = "Thresholds saved"),
@@ -125,6 +128,68 @@ class AdminAlarmController(
         authentication: Authentication
     ): AdminAlarmThresholdResponse =
         adminAlarmService.updateThresholds(accessKeyId, request, authentication.name)
+
+    @Operation(
+        summary = "Turn alarm kinds on or off for one site",
+        description = "Only the fields sent change. A kind that is off is not judged, and the limit behind " +
+            "it is kept for when it comes back on. Audited. Requires ROLE_ADMIN."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Switches saved"),
+        ApiResponse(responseCode = "401", description = "Missing or invalid access token"),
+        ApiResponse(responseCode = "403", description = "Caller is not an admin"),
+        ApiResponse(responseCode = "404", description = "Access key not found")
+    )
+    @PutMapping("/switches/{accessKeyId}")
+    fun updateSwitches(
+        @PathVariable accessKeyId: Long,
+        @RequestBody request: AlarmSwitchRequest,
+        authentication: Authentication
+    ): AdminAlarmThresholdResponse =
+        adminAlarmService.updateSwitches(accessKeyId, request, authentication.name)
+
+    @Operation(
+        summary = "Set one site's phase-balance windows",
+        description = "Past the warning window a phase is out of balance; past the critical window it " +
+            "is far out. Both are percentages of an even share of the total, and a null disables " +
+            "that level. The critical window may not be tighter than the warning one. Audited. " +
+            "Requires ROLE_ADMIN."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Windows saved"),
+        ApiResponse(responseCode = "400", description = "Validation failed"),
+        ApiResponse(responseCode = "401", description = "Missing or invalid access token"),
+        ApiResponse(responseCode = "403", description = "Caller is not an admin"),
+        ApiResponse(responseCode = "404", description = "Access key not found")
+    )
+    @PutMapping("/phase-windows/{accessKeyId}")
+    fun updatePhaseWindows(
+        @PathVariable accessKeyId: Long,
+        @Valid @RequestBody request: AlarmPhaseWindowRequest,
+        authentication: Authentication
+    ): AdminAlarmThresholdResponse =
+        adminAlarmService.updatePhaseWindows(accessKeyId, request, authentication.name)
+
+    @Operation(
+        summary = "Set one site's offline limit",
+        description = "Minutes without data past which the site is offline and an alarm is raised " +
+            "(once per outage, cleared when data returns). A null disables the check. " +
+            "Audited. Requires ROLE_ADMIN."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "200", description = "Limit saved"),
+        ApiResponse(responseCode = "400", description = "Validation failed"),
+        ApiResponse(responseCode = "401", description = "Missing or invalid access token"),
+        ApiResponse(responseCode = "403", description = "Caller is not an admin"),
+        ApiResponse(responseCode = "404", description = "Access key not found")
+    )
+    @PutMapping("/offline-limits/{accessKeyId}")
+    fun updateOfflineLimits(
+        @PathVariable accessKeyId: Long,
+        @Valid @RequestBody request: AlarmOfflineLimitRequest,
+        authentication: Authentication
+    ): AdminAlarmThresholdResponse =
+        adminAlarmService.updateOfflineLimits(accessKeyId, request, authentication.name)
 
     @Operation(
         summary = "Reset one site to the application defaults",

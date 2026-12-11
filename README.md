@@ -59,6 +59,7 @@ All configuration is environment-driven. Do not deploy the development defaults.
 | `APP_MONITOR_ENABLED`, `APP_MONITOR_INTERVAL` | Poll registered sites for threshold crossings, and how often. The monitor requires the instance to be awake; a sleeping host looks like a quiet fleet |
 | `APP_MONITOR_EMONCMS_BASE_URL` | Emoncms instance the monitor reads feed metadata from |
 | `APP_MONITOR_MAX_POWER`, `APP_MONITOR_MIN_VOLTAGE` | Application defaults (watts, volts) for sites with no site-specific threshold row. Starting points, not validated limits |
+| `APP_MONITOR_PHASE_WARNING`, `APP_MONITOR_PHASE_CRITICAL` | Phase-balance windows (percent of an even share of the total) for sites with no threshold row. Default 10 and 30. Single-phase sites that publish I2 and I3 at zero need their check switched off per site |
 | `APP_MONITOR_STALE_AFTER`, `APP_MONITOR_CLEAR_DEADBAND`, `APP_MONITOR_CONCURRENCY` | Reading age beyond which no decision is made, clear-hysteresis fraction, and per-sweep parallelism |
 | `APP_TRUSTED_PROXIES` | Comma-separated proxy addresses trusted for `X-Forwarded-For`. **Required behind a reverse proxy**, or every per-IP rate limit collapses into one bucket shared by all clients |
 | `APP_AUTH_EXPOSE_VERIFICATION_CODE` | Dev only; return codes when mail is off |
@@ -83,6 +84,7 @@ Public authentication:
 - `POST /api/auth/logout`
 - `POST /api/auth/password/forgot`
 - `POST /api/auth/password/reset`
+- `POST /api/auth/password/reset/verify`
 - `POST /api/auth/oauth2/google`
 
 Authenticated account:

@@ -77,8 +77,13 @@ class AdminUserIntegrationTest : ApiTestSupport() {
             .andExpect(jsonPath("$.role").value("ADMIN"))
 
         val promoted = login(email)
+        // Filtered by email: the test database is shared by every test class, so an
+        // unfiltered first page (20 users, oldest first) stops including the newest user
+        // once earlier classes have created enough accounts.
         val users = mockMvc.perform(
-            get("/api/admin/users").header("Authorization", "Bearer ${promoted.accessToken}")
+            get("/api/admin/users")
+                .header("Authorization", "Bearer ${promoted.accessToken}")
+                .param("query", email)
         ).andExpect(status().isOk).andReturn().response.contentAsString
         assertTrue(users.contains(email))
     }

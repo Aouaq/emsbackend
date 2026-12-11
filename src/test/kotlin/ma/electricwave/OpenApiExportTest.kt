@@ -34,6 +34,7 @@ class OpenApiExportTest : ApiTestSupport() {
             "/api/auth/logout",
             "/api/auth/password/forgot",
             "/api/auth/password/reset",
+            "/api/auth/password/reset/verify",
             "/api/auth/oauth2/google",
             "/api/me",
             "/api/me/password",

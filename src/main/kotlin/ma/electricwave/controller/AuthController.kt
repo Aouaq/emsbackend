@@ -18,6 +18,7 @@ import ma.electricwave.dto.ResendVerificationResponse
 import ma.electricwave.dto.ResetPasswordRequest
 import ma.electricwave.dto.TokenResponse
 import ma.electricwave.dto.VerifyRequest
+import ma.electricwave.dto.VerifyResetCodeRequest
 import ma.electricwave.dto.VerifyResponse
 import ma.electricwave.security.ClientIpResolver
 import ma.electricwave.service.AuthService
@@ -178,6 +179,27 @@ class AuthController(
         http: HttpServletRequest
     ): ResponseEntity<Void> {
         authService.resetPassword(request, clientIpResolver.resolve(http))
+        return ResponseEntity.noContent().build()
+    }
+
+    @Operation(
+        summary = "Check a password reset code",
+        description = "Checks the emailed reset code without changing the password, so the app can reject " +
+            "a wrong code before asking for a new one. A valid code stays usable for /api/auth/password/reset. " +
+            "A wrong code counts against the same attempt limit and rate limit as a reset."
+    )
+    @ApiResponses(
+        ApiResponse(responseCode = "204", description = "Reset code is valid"),
+        ApiResponse(responseCode = "400", description = "Invalid or expired reset code, or validation failed"),
+        ApiResponse(responseCode = "403", description = "Account is disabled"),
+        ApiResponse(responseCode = "429", description = "Rate limit exceeded")
+    )
+    @PostMapping("/password/reset/verify")
+    fun verifyResetCode(
+        @Valid @RequestBody request: VerifyResetCodeRequest,
+        http: HttpServletRequest
+    ): ResponseEntity<Void> {
+        authService.verifyResetCode(request, clientIpResolver.resolve(http))
         return ResponseEntity.noContent().build()
     }
 

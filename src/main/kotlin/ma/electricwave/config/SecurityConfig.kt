@@ -165,7 +165,8 @@ class SecurityConfig(
                         "/api/auth/logout",
                         "/api/auth/oauth2/google",
                         "/api/auth/password/forgot",
-                        "/api/auth/password/reset"
+                        "/api/auth/password/reset",
+                        "/api/auth/password/reset/verify"
                     ).permitAll()
                     .requestMatchers("/api/admin/**").hasRole("ADMIN")
                     .anyRequest().authenticated()

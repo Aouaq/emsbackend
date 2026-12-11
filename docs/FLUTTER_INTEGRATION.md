@@ -15,9 +15,10 @@ Base URL in development: `http://localhost:8082`. All requests and responses use
 5. Log out with `POST /api/auth/logout` or everywhere with
    `POST /api/me/logout-all`.
 
-If refresh returns `401`, clear the session and show the login screen. If a
-refresh token is reused, the entire token family is revoked; never replay an old
-refresh token from concurrent requests. Serialize refresh calls in the app.
+If refresh returns `401`, clear the session and show the login screen. Retrying a
+refresh whose answer never arrived is safe: until its successor has been used, the
+last-rotated token is answered with that same successor. Replaying any older token
+revokes the entire token family, so still serialize refresh calls in the app.
 
 Native Google sign-in:
 
@@ -28,6 +29,11 @@ Native Google sign-in:
 Password reset:
 
 - `POST /api/auth/password/forgot` always returns `202` for valid requests.
+- `POST /api/auth/password/reset/verify` with `email` and `code` checks the code
+  without changing the password: `204` if it is valid, `400` (`INVALID_CODE`) if
+  it is wrong or expired, `403` (`ACCOUNT_DISABLED`) if the account was disabled.
+  Call it from the code screen, then send the same code to `/reset`. Wrong codes
+  count toward the same attempt limit as `/reset`.
 - `POST /api/auth/password/reset` with `email`, `code` and `newPassword` revokes
   every existing refresh token. Return the user to login afterward.
 
